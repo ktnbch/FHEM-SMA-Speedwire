@@ -1,5 +1,5 @@
 ################################################################################################
-# $Id: 77_SMAEM.pm 21706 2020-04-16 20:38:04Z DS_Starter $
+# $Id: 77_SMAEM.pm 25136 2021-10-28 06:25:29Z vk $
 #
 #  Copyright notice
 #
@@ -36,6 +36,7 @@ eval "use FHEM::Meta;1" or my $modMetaAbsent = 1;
 
 # Versions History by DS_Starter 
 our %SMAEM_vNotesIntern = (
+  "4.3.2" => "26.11.2026  Support SMA Energy Meter CT (EM-3CT63A-21), 664-byte telegrams",
   "4.3.1" => "28.10.2021  Support for  Softwareversion 2.07.5.R",
   "4.3.0" => "06.12.2020  attribute serialNumber may contain multiple serial numbers, extend logging with serial number ",
   "4.2.0" => "14.04.2020  delete 'use bignum' ",
@@ -378,7 +379,7 @@ sub SMAEM_Read {
   
   return if(IsDisabled($name));
   
-  $socket->recv($data, 656);
+  $socket->recv($data, 2048);
   my $dl = length($data);
   
   if(substr(unpack('H*', $data), 32, 4) ne "6069") {
@@ -390,7 +391,10 @@ sub SMAEM_Read {
   } 
   elsif($dl == 608) {                                               # Each packet of HM with FW >= 2.03.4.R is 608 bytes of packed payload
       $model = "HM 2.0 >= 2.03.4.R";
-  } 
+  }
+  elsif($dl == 664) {                                                # SMA Energy Meter CT telegram
+      $model = "SMA Energy Meter CT";
+  }
   else {
       $model = "unknown";
       Log3 ($name, 3, "SMAEM $name - Buffer length ".$dl." is not usual. May be your meter has been updated with a new firmware.");
@@ -493,30 +497,55 @@ sub SMAEM_DoParse {
     # unpack big-endian to 2-digit hex (bin2hex)
     my $hex = unpack('H*', $data);
     
-    # OBIS Kennzahlen Zerlegung
+    # OBIS Kennzahlen Zerlegung (bounds-checked; same record interpretation as original)
     my $obis = {};
     my $i    = 56;                                                           # Start nach Header (28 Bytes)
     my $length;
     my ($b,$c,$d,$e);                                                        # OBIS Klassen
-    
+    my $hexlen = length($hex);
+    my $parsewarn;
+
     no warnings qw(overflow portable);
-    while (substr($hex,$i,8) ne "00000000" && $i<=($dl*2)) {
+    while ($i + 8 <= $hexlen) {
+        # End marker
+        last if substr($hex,$i,8) eq "00000000";
+
         $b = hex(substr($hex,$i,2));
         $c = hex(substr($hex,$i+2,2));
         $d = hex(substr($hex,$i+4,2));
         $e = hex(substr($hex,$i+6,2));
-        $length = $d*2;
+        $length = $d*2;                                                       # Preserve original length interpretation
+
         if ($b == 144) {
-            # Firmware Version
+            # Firmware Version record requires 8 data bytes total (16 hex characters)
+            if ($i + 16 > $hexlen) {
+                $parsewarn = "truncated firmware OBIS record at hex offset $i";
+                last;
+            }
             $obis->{$b.":0.0.0"} = hex(substr($hex,$i+8,2)).".".sprintf("%02d", hex(substr($hex,$i+10,2))).".".sprintf("%02d", hex(substr($hex,$i+12,2))).".".chr(hex(substr($hex,$i+14,2)));
-            $i = $i + 16;
+
+            $i += 16;
+
+            # CT telegram: firmware record is terminal
+            last if ($dl == 664);
+
+            # Preserve original behaviour for existing SMA meters
             next;
         }
+
+        if ($i + 8 + $length > $hexlen) {
+            $parsewarn = "truncated OBIS record at hex offset $i (record length $length hex chars)";
+            last;
+        }
         $obis->{"1:".$c.".".$d.".".$e} = hex(substr($hex,$i+8,$length));
-        $i = $i + 8 + $length;
+        $i += 8 + $length;
     }
     use warnings;
-    
+
+    if ($parsewarn) {
+        Log3($name, 3, "SMAEM $name - packet OBIS parsing stopped: $parsewarn");
+    }
+
     Log3 ($name, 5, "SMAEM $name - OBIS metrics identified:");
     my @ui;                                                                  # Array für "unknown items"
     foreach my $k (sort keys %{$obis}) {
@@ -1099,12 +1128,12 @@ sub SMAEM_setVersionInfo {
   if($modules{$type}{META}{x_prereqs_src} && !$hash->{HELPER}{MODMETAABSENT}) {
 	  # META-Daten sind vorhanden
 	  $modules{$type}{META}{version} = "v".$v;              # Version aus META.json überschreiben, Anzeige mit {Dumper $modules{SMAPortal}{META}}
-	  if($modules{$type}{META}{x_version}) {                                                                             # {x_version} ( nur gesetzt wenn $Id: 77_SMAEM.pm 21706 2020-04-16 20:38:04Z DS_Starter $ im Kopf komplett! vorhanden )
+	  if($modules{$type}{META}{x_version}) {                                                                             # {x_version} ( nur gesetzt wenn $Id: 77_SMAEM.pm 25136 2021-10-28 06:25:29Z vk $ im Kopf komplett! vorhanden )
 		  $modules{$type}{META}{x_version} =~ s/1.1.1/$v/g;
 	  } else {
 		  $modules{$type}{META}{x_version} = $v; 
 	  }
-	  return $@ unless (FHEM::Meta::SetInternals($hash));                                                                # FVERSION wird gesetzt ( nur gesetzt wenn $Id: 77_SMAEM.pm 21706 2020-04-16 20:38:04Z DS_Starter $ im Kopf komplett! vorhanden )
+	  return $@ unless (FHEM::Meta::SetInternals($hash));                                                                # FVERSION wird gesetzt ( nur gesetzt wenn $Id: 77_SMAEM.pm 25136 2021-10-28 06:25:29Z vk $ im Kopf komplett! vorhanden )
 	  if(__PACKAGE__ eq "FHEM::$type" || __PACKAGE__ eq $type) {
 	      # es wird mit Packages gearbeitet -> Perl übliche Modulversion setzen
 		  # mit {<Modul>->VERSION()} im FHEMWEB kann Modulversion abgefragt werden
