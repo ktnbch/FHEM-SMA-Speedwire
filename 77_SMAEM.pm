@@ -1254,8 +1254,8 @@ return;
   
   <a name="noCoprocess"></a>
   <li><b>noCoprocess</b> <br>
-  If set, the energy evaluation takes place in a separate backround process. At default a
-  parallel background process is started every evaluation period. This attribute can be helpful to optimize 
+  If set, the energy evaluation is not moved to a separate background process. By default a
+  parallel background process is started every evaluation period. This attribute can be helpful to optimize
   the FHEM system.
   </li>
   <br>

@@ -1,134 +1,131 @@
 # FHEM-SMA-Speedwire
-Repository for FHEM-support of devices that use the "SMA Speedwire" protocol.
 
-* 77_SMAEM.pm: Support for SMA Energymeter, a bidirectional energy meter/counter
-* 76_SMAInverter.pm: Support for SMA inverters -> **maintained in the FHEM SVN, see below**
-* ~~77_SMASTP.pm: Support for SMA Sunny Tripower Inverter~~ -> **Deprecated. Please use 76_SMAInverter.pm**
+[![test](https://github.com/ktnbch/FHEM-SMA-Speedwire/actions/workflows/test.yml/badge.svg)](https://github.com/ktnbch/FHEM-SMA-Speedwire/actions/workflows/test.yml)
+
+Development repository of the FHEM module **77_SMAEM** for SMA energy meters that send their
+measurements via the "SMA Speedwire" protocol (UDP multicast).
+
+The module is part of the official FHEM distribution and is installed with every regular
+FHEM `update`. This repository is where development, pull requests and tests happen; released
+versions are committed to the [FHEM SVN](https://svn.fhem.de/trac/browser/trunk/fhem/FHEM/77_SMAEM.pm).
+
+| Module | Status |
+|---|---|
+| `77_SMAEM.pm` | SMA Energy Meter / Sunny Home Manager 2.0 / SMA Energy Meter CT, maintained here |
+| `76_SMAInverter.pm` | SMA inverters, **maintained by MadMax / DS_Starter directly in the FHEM SVN**, see below |
+| `77_SMASTP.pm` | **deprecated**, use 76_SMAInverter instead |
 
 
-## FHEM-SMAEM
-FHEM-Module for the SMA Energy Meter, a bidirectional energy meter/counter 
-used in photovoltaics.
+## 77_SMAEM
 
-### Installation & Dependencies
+### Supported devices
 
-This module requires:
-- Perl Module: IO::Socket::Multicast
+| Device | Telegram | Tested with |
+|---|---|---|
+| SMA Energy Meter (1st generation, EMETER-10) | 600 bytes | firmware 1.02.04.R |
+| Sunny Home Manager 2.0, firmware < 2.03.4.R | 600 bytes | |
+| Sunny Home Manager 2.0, firmware ≥ 2.03.4.R (adds grid frequency) | 608 bytes | |
+| SMA Energy Meter CT (EM-3CT63A-21) | 664 bytes | firmware 2.04.00.R (since 4.4.0) |
 
-On a Debian (based) system, these requirements can be fullfilled by:
-- apt-get install libio-socket-multicast-perl
+Telegrams of other lengths (> 600 bytes) are parsed as well; OBIS codes the module doesn't know
+are listed in the reading `OBISnewItems`. Several meters on the same network are supported; each
+reading is prefixed with the meter's serial number (`SMAEM<serial>_...`), and the attribute
+`serialNumber` restricts a device to one or more meters.
 
-Before you start using 77_SMAEM.pm, you should try the test
-programm smaem_test.pl. It will read data sent by the SMA-EM
-over multicast and will print it to the terminal.
+### Requirements
 
-Concerning multicast: as long as your FHEM-host is on the same layer2/3 subnet (LAN)
-as your SMA-EM, multicast will pretty much behave like broadcast and
-you have nothing to worry about.
-If the receiving host is behind on or more routers, you have to make sure,
-that those routers have multicast forwarding enabled and configured.
+- Perl module `IO::Socket::Multicast` (Debian/Raspbian: `apt-get install libio-socket-multicast-perl`)
+- The FHEM host must receive the multicast group `239.12.255.254`, UDP port 9522.
 
-Beware: some cheap soho-switches in the 50 euro class pretend to work with 
-multicast but inexplicably block random multicast groups. 
-You either have to switch to a better switch or use a super simple one (10 Euro),
-which doesn't understand multicast at all and will just treat it as broadcast.
+As long as the FHEM host is in the same LAN segment as the meter, multicast behaves pretty much like
+broadcast. Across routers, multicast forwarding has to be configured. Beware: some cheap SOHO switches
+claim to support multicast but drop random multicast groups (IGMP snooping); a better switch, or a very
+simple unmanaged one that treats multicast as broadcast, solves that.
 
-Once you get proper readings with smaem_test.pl, you can install 77_SMAEM.pm
-just by copying it to your FHEM-installation.
+`smaem_test.pl` in this repository listens for SMA-EM telegrams and prints them, without FHEM. It is
+a quick way to check that the multicast data actually reaches the host.
 
-### Setup
+### Define
 
-Once copied to four FHEM-installation folder ("/FHEM"), load the module with
+	define <name> SMAEM [<interface>]
 
-	reload 77_SMAEM
-
-### Usage
-
-Then you can define your SMA-EM like this: 
-
-	define <name> SMAEM;
-
-"The attibut interval" defines the update interval. If not set, it defaults to 60s. 
-Since the SMAEM sends updates once a second (firmware 1.02.04.R, March 2016), 
-you can update the readings once a second by lowering the interval to 1, which 
-is not recommended, since it puts FHEM under heavy load. 
+`<interface>` optionally selects the network interface for the multicast group, e.g. `eth0`.
 
 Example:
 
-	define DP11_SMAEM SMAEM
-	attr DP11_SMAEM alias SMA Energy Meter
-	attr DP11_SMAEM group Photovoltaik Anlage
-	attr DP11_SMAEM room Zähler
-	attr DP11_SMAEM interval 120
-	attr DP11_SMAEM powerCost 0.28
-	attr DP11_SMAEM feedinPrice 0.124
-	attr DP11_SMAEM icon measure_power
-	attr DP11_SMAEM stateFormat {sprintf("%.1f",ReadingsVal($name,"state",0))." W"}
+	define SMA_EM SMAEM
+	attr SMA_EM interval 60
+	attr SMA_EM powerCost 0.28
+	attr SMA_EM feedinPrice 0.08
+	attr SMA_EM stateFormat {sprintf("%.1f",ReadingsVal($name,"state",0))." W"}
 
-	define DP11_SMAEM_LOG FileLog ./log/DP11_SMAEM_LOG-%Y.log DP11_SMAEM|DP11_SMAEM:.*
+### Set
 
+- `reset`: deletes and re-initializes the cache file `cacheSMAEM` (cumulative grid in/out values),
+  e.g. after a meter exchange or a "Cycle discarded due to allowed diff" error state.
+
+### Attributes
+
+- `interval`: evaluation interval in seconds (default 60). The meters send every second; values
+  below ~10 s put noticeable load on FHEM.
+- `serialNumber`: serial number(s) of the meter(s) to read, separated by spaces (default: all).
+- `disableSernoInReading`: omit the `SMAEM<serial>_` prefix of the readings.
+- `diffAccept`: plausibility limit in kWh for the difference between two consecutive meter readings
+  (default 10); larger jumps are discarded.
+- `powerCost`, `feedinPrice`: price per kWh for consumption / feed-in, used for the cost readings.
+- `noCoprocess`: parse in the FHEM main process instead of a forked background process.
+- `timeout`: timeout of the background process in seconds (default 60).
+- `disable`: disable the device.
+
+The full documentation is the commandref in FHEM (`help SMAEM`).
+
+### Installing a development version
+
+Released versions come with `update`. To try a version from this repository (e.g. a pull request),
+copy `77_SMAEM.pm` into the `FHEM/` directory of your installation and run `reload 77_SMAEM`. The next
+`update` replaces it again with the released version.
 
 ### Tests
-The OBIS parser of 77_SMAEM.pm is covered by tests that run without FHEM:
+
+The OBIS parser is covered by tests that run without FHEM and on every push / pull request in
+GitHub Actions:
 
 	prove -I t/lib t/
 
-`t/data/em1_600.hex` and `t/data/emct_664.hex` are real telegrams of a 1st generation SMA Energy Meter
-and of an SMA Energy Meter CT. The HM 2.0 (608 bytes) telegram is still derived synthetically.
-Real captures of other meters are very welcome, e.g. via
-`tcpdump -i <if> -c 1 -w em.pcap udp port 9522 and dst 239.12.255.254`.
+`t/data/em1_600.hex` (1st generation Energy Meter) and `t/data/emct_664.hex` (Energy Meter CT) are real
+telegrams. The Home Manager 2.0 telegram is still derived synthetically. Real captures of other
+meters are very welcome, as a hexdump in an issue or pull request:
 
-### Limitations
-77_SMAEM.pm is in principle capable of supporting several SMA-EMs but it has not been tested.
-In case you have more than one SMA-EM, please contact me.
-Each reading of each SMA-EM will be uniquely named containg the serial of the SMA-EM it came from,
-so you can distinguish between different SMA-EM inside FHEM.
+	tcpdump -i <interface> -c 1 -x udp port 9522 and dst 239.12.255.254
 
-## FHEM-SMAInverter
-**76_SMAInverter.pm is no longer maintained in this repository.**
+(Feel free to replace the serial number, bytes 20–23 of the UDP payload.)
 
-It is maintained by MadMax / DS_Starter directly in the official FHEM SVN
-(https://svn.fhem.de/trac/browser/trunk/fhem/FHEM/76_SMAInverter.pm) and is shipped with every FHEM update.
-Support: https://forum.fhem.de/index.php/topic,56080.0.html
+### Changes
+
+- **4.4.0** (2026-12): support for the SMA Energy Meter CT, generic OBIS parser, tests
+  (thanks to louperti, #9)
+- **4.3.1** (2021-10): support for Home Manager software 2.07.5.R
+
+The complete history is in `%SMAEM_vNotesIntern` at the top of `77_SMAEM.pm`.
 
 
-## FHEM-SMASTP
+## 76_SMAInverter
 
-**The module 77_SMASTP is deprecated.**
+**76_SMAInverter.pm is no longer maintained in this repository.** It is maintained by MadMax / DS_Starter
+directly in the [FHEM SVN](https://svn.fhem.de/trac/browser/trunk/fhem/FHEM/76_SMAInverter.pm) and is shipped
+with every FHEM update. Support: https://forum.fhem.de/index.php/topic,56080.0.html
 
-**It will be removed from the official FHEM soon.**
 
-**Don't use it anymore!**
+## 77_SMASTP
 
-**Please use 76_SMAInverter.pm instead.**
-
-**You'll find 76_SMAInverter.pm in the official FHEM SVN as well.**
-
+**Deprecated.** Please use 76_SMAInverter instead.
 
 
 ## Support
 
-### Forum
-#### SMA-EM
-A forum for users of the SMA-EM module can be found at:
-https://forum.fhem.de/index.php/topic,51569.0.html
-
-#### SMAInverter
-A forum for users of the SMA-Inverter module can be found at:
-https://forum.fhem.de/index.php/topic,56080.0.html
-
-#### SMA-STP
-A forum for users of the SMA-STP module can be found at:
-https://forum.fhem.de/index.php/topic,42688.0.html
-
-### Issues
-Please submit issues to github:
-https://github.com/ktnbch/FHEM-SMA-Speedwire/issues
-
-### Patches
-In case you fix something, please submit a patch to
-https://github.com/ktnbch/FHEM-SMA-Speedwire/issues
+- Forum SMAEM: https://forum.fhem.de/index.php/topic,51569.0.html
+- Issues and pull requests: https://github.com/ktnbch/FHEM-SMA-Speedwire, the fastest way to reach me
 
 ## Copyright
-Volker Kettenbach, volker (at) kettenbach (minus) it (dot) de
 
+Volker Kettenbach, volker (at) kettenbach (minus) it (dot) de. Licensed under the GPL, see `LICENSE`.
