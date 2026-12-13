@@ -3,11 +3,12 @@
 #
 #   prove -I t/lib t/
 #
-# t/data/em1_600.hex is a real telegram of an SMA Energy Meter (1st gen,
-# firmware 1.02.04.R), captured 2026-12-13, serial number anonymized.
-# The HM 2.0 and EM CT telegrams below are SYNTHETIC: they are derived from
-# the real one following the SMA meter protocol spec and the known packet
-# lengths (608 / 664 bytes). Replace them by real captures once available.
+# Real captures (serial numbers anonymized):
+#   t/data/em1_600.hex   SMA Energy Meter, 1st gen, firmware 1.02.04.R
+#   t/data/emct_664.hex  SMA Energy Meter CT (EM-3CT63A-21), firmware 2.04.00.R,
+#                        provided by louperti in PR #9
+# The HM 2.0 telegram below is SYNTHETIC (derived from the EM1 capture plus
+# the grid frequency record). Replace it by a real capture once available.
 
 use strict;
 use warnings;
@@ -70,21 +71,40 @@ subtest "HM 2.0, 608 bytes (synthetic)" => sub {
 };
 
 # ---------------------------------------------------------------------------
-# EM CT, 664 bytes: hypothesis for the parse warnings reported in PR #9 -
-# 56 more bytes after the software version record, made of manufacturer
-# specific records (B >= 128) whose D byte is NOT a length. The spec says
-# manufacturer specific values are always 4 bytes.
-my $fwpos = 596;                                          # software version record in $hm2 (588 in EM1 + 8)
-is(substr($hm2, $fwpos*2, 2), "90", "software version record found in HM2 telegram");
-my $vendor = join "", map { sprintf("%02x%02x%02x%02x%08x", 0x91 + $_, 200, 0xff, $_, 0xdeadbeef) } 0..6;
-my $ct = insert_record($hm2, $fwpos + 8, $vendor);
+# EM CT, 664 bytes (real capture from PR #9). Differences to the EM1:
+# all momentary values (D=4) first, then the meter readings (D=8), extra
+# channels 0:128.4.0 - 0:133.4.0, and after the software version the error
+# register 0:97.97.0 - its D byte (97) is not a length, the value has 4 bytes.
+my $ct = fixture("emct_664.hex");
 
-subtest "EM CT, 664 bytes (synthetic, vendor records after software version)" => sub {
+subtest "EM CT, 664 bytes (real capture)" => sub {
     is(length($ct)/2, 664, "664 bytes");
     my ($obis, $warn) = SMAEM_parseObis($ct);
     ok(!defined $warn, "no parse warning") or diag $warn;
-    is($obis->{"1:1.4.0"}, 23622, "measured values parsed");
-    is($obis->{"1:14.4.0"}, 50012, "grid frequency parsed");
+    is(scalar(keys %$obis), 67, "66 records + software version");
+    is($obis->{"1:1.4.0"},   3064,        "SUM Wirkleistung Bezug (0.1 W)");
+    is($obis->{"1:1.8.0"},   423951480,   "SUM Wirkleistung Bezug Zaehler (Ws)");
+    is($obis->{"1:2.8.0"},   229175640,   "SUM Wirkleistung Einspeisung Zaehler");
+    is($obis->{"1:13.4.0"},  525,         "SUM Leistungsfaktor");
+    is($obis->{"1:14.4.0"},  49955,       "grid frequency");
+    is($obis->{"1:32.4.0"},  238817,      "L1 Spannung (mV)");
+    is($obis->{"1:70.8.0"},  146386080,   "last meter reading");
+    is($obis->{"1:128.4.0"}, 414242,      "extra channel 0:128.4.0");
+    is($obis->{"144:0.0.0"}, "2.04.00.R", "software version");
+    is($obis->{"1:97.97.0"}, 0,           "error register behind the software version");
+
+    my @used = do { open(my $fh, '<', "$FindBin::Bin/../77_SMAEM.pm") or die $!; local $/; my $src = <$fh>; $src =~ /\$obis->\{"(1:[\d.]+)"\}/g };
+    my %used = map { $_ => 1 } @used;
+    is_deeply([ grep { !exists $obis->{$_} } sort keys %used ], [], "every OBIS value used by SMAEM_DoParse is present");
+};
+
+# ---------------------------------------------------------------------------
+# Manufacturer specific records (B >= 128) carry 4-byte values whatever D says
+subtest "manufacturer specific records after the software version" => sub {
+    my $vendor = join "", map { sprintf("%02x%02x%02x%02x%08x", 0x91 + $_, 200, 0xff, $_, 0xdeadbeef) } 0..6;
+    my $x = insert_record($hm2, 604, $vendor);             # behind the software version (596 in HM2)
+    my ($obis, $warn) = SMAEM_parseObis($x);
+    ok(!defined $warn, "no parse warning") or diag $warn;
     is($obis->{"144:0.0.0"}, "1.02.04.R", "software version");
     is(scalar(grep { !/^1:|^144:/ } keys %$obis), 0, "vendor records are skipped, no garbage keys");
 };

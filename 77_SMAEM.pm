@@ -37,7 +37,8 @@ eval "use FHEM::Meta;1" or my $modMetaAbsent = 1;
 # Versions History by DS_Starter 
 our %SMAEM_vNotesIntern = (
   "4.4.0" => "13.12.2026  support SMA Energy Meter CT (EM-3CT63A-21, 664 bytes, based on PR #9 by louperti), ".
-                          "generic OBIS parser SMAEM_parseObis: bounded by SMA Net 2 tag length, manufacturer specific records always 4 bytes ",
+                          "generic OBIS parser SMAEM_parseObis: bounded by SMA Net 2 tag length, 8-byte values only for meter readings (D=8), ".
+                          "all other records 4 bytes (fixes error register 0:97.97.0 of the EM CT) ",
   "4.3.1" => "28.10.2021  Support for  Softwareversion 2.07.5.R",
   "4.3.0" => "06.12.2020  attribute serialNumber may contain multiple serial numbers, extend logging with serial number ",
   "4.2.0" => "14.04.2020  delete 'use bignum' ",
@@ -475,10 +476,11 @@ return;
 #              ab Byte 16 (Protokoll-ID 0x6069). Der Block endet also
 #              bei Byte 16+Länge; danach folgt das End-Tag 00000000.
 #  Byte 28 ff: Records aus 4 Byte OBIS-Kennung (B C D E) und Wert.
-#              Standardkanäle: D ist die Wertlänge (4 = Momentanwert,
-#              8 = Zählerstand). Herstellerspezifische Kanäle
-#              (B >= 128, z.B. 144 = Softwareversion) haben immer
-#              einen 4-Byte-Wert, unabhängig von D.
+#              Zählerstände (Messart D = 8) haben einen 8-Byte-Wert,
+#              alle anderen Records einen 4-Byte-Wert: Momentanwerte
+#              (D = 4), herstellerspezifische Kanäle (B >= 128, z.B.
+#              144 = Softwareversion) und sonstige Kennzahlen wie das
+#              Fehlerregister 0:97.97.0 des Energy Meter CT.
 ###############################################################
 sub SMAEM_parseObis {
     my $hex    = shift;
@@ -500,7 +502,7 @@ sub SMAEM_parseObis {
         my $c = hex(substr($hex,$i+2,2));
         my $d = hex(substr($hex,$i+4,2));
         my $e = hex(substr($hex,$i+6,2));
-        my $length = ($b >= 128) ? 8 : $d*2;                                  # Wertlänge in Hex-Zeichen
+        my $length = ($b < 128 && $d == 8) ? 16 : 8;                          # Wertlänge in Hex-Zeichen
 
         if ($i + 8 + $length > $end) {
             $warn = "truncated OBIS record $b:$c.$d.$e at byte ".($i/2);

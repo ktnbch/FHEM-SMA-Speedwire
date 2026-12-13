@@ -73,8 +73,8 @@ The OBIS parser of 77_SMAEM.pm is covered by tests that run without FHEM:
 
 	prove -I t/lib t/
 
-`t/data/em1_600.hex` is a real telegram of a 1st generation SMA Energy Meter.
-The HM 2.0 (608 bytes) and Energy Meter CT (664 bytes) telegrams are derived from it synthetically.
+`t/data/em1_600.hex` and `t/data/emct_664.hex` are real telegrams of a 1st generation SMA Energy Meter
+and of an SMA Energy Meter CT. The HM 2.0 (608 bytes) telegram is still derived synthetically.
 Real captures of other meters are very welcome, e.g. via
 `tcpdump -i <if> -c 1 -w em.pcap udp port 9522 and dst 239.12.255.254`.
 
