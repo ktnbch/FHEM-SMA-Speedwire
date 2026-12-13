@@ -1,0 +1,18 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax check
+        run: perl -I t/lib -MFHEMStub -c 77_SMAEM.pm
+      - name: Tests
+        run: prove -v -I t/lib t/
