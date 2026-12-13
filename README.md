@@ -68,6 +68,16 @@ Example:
 	define DP11_SMAEM_LOG FileLog ./log/DP11_SMAEM_LOG-%Y.log DP11_SMAEM|DP11_SMAEM:.*
 
 
+### Tests
+The OBIS parser of 77_SMAEM.pm is covered by tests that run without FHEM:
+
+	prove -I t/lib t/
+
+`t/data/em1_600.hex` is a real telegram of a 1st generation SMA Energy Meter.
+The HM 2.0 (608 bytes) and Energy Meter CT (664 bytes) telegrams are derived from it synthetically.
+Real captures of other meters are very welcome, e.g. via
+`tcpdump -i <if> -c 1 -w em.pcap udp port 9522 and dst 239.12.255.254`.
+
 ### Limitations
 77_SMAEM.pm is in principle capable of supporting several SMA-EMs but it has not been tested.
 In case you have more than one SMA-EM, please contact me.
