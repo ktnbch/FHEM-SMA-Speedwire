@@ -1,27 +1,35 @@
 name: svn-deploy
 
-# Commits 77_SMAEM.pm from this repository to the FHEM SVN
-# (svn+ssh://svn.fhem.de/trunk/fhem) and adds an entry to fhem/CHANGED.
+# Commits one of Volker's FHEM modules from its GitHub repository to the FHEM
+# SVN (svn+ssh://svn.fhem.de/trunk/fhem) and adds an entry to fhem/CHANGED.
 # Manual trigger only. dry_run (default) shows the diff without committing.
+#   77_SMAEM       <- ktnbch/FHEM-SMA-Speedwire (this repository)
+#   24_TPLinkHS110 <- ktnbch/FHEM-TPLink-HS110
+#   24_Iluminize   <- ktnbch/FHEM-Iluminize
 
 on:
   workflow_dispatch:
     inputs:
+      module:
+        description: "Module to deploy"
+        type: choice
+        options: [77_SMAEM, 24_TPLinkHS110, 24_Iluminize]
+        default: 77_SMAEM
       change_type:
         description: "Type of the CHANGED entry"
         type: choice
         options: [feature, bugfix, change]
         default: feature
       change_text:
-        description: "CHANGED text after '<type>: 77_SMAEM: ' (ASCII, wrapped at 80 chars)"
+        description: "CHANGED text after '<type>: <module>: ' (ASCII, wrapped at 80 chars)"
         required: true
         type: string
       commit_message:
-        description: "SVN commit message (empty: '77_SMAEM: <change_text>')"
+        description: "SVN commit message (empty: '<module>: <change_text>')"
         required: false
         type: string
       expected_svn_rev:
-        description: "Last changed SVN revision of 77_SMAEM.pm this version is based on (guards against overwriting)"
+        description: "Last changed SVN revision of the module this version is based on (guards against overwriting)"
         required: true
         type: string
       dry_run:
@@ -37,7 +45,8 @@ permissions:
   contents: read
 
 env:
-  MODULE: 77_SMAEM.pm
+  MODNAME: ${{ inputs.module }}
+  MODULE: ${{ inputs.module }}.pm
   SVN_URL: svn+ssh://svn.fhem.de/trunk/fhem
 
 jobs:
@@ -46,8 +55,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Tests
+      - name: Source repository of the module
+        id: src
         run: |
+          case "$MODNAME" in
+            77_SMAEM)       echo "repo=ktnbch/FHEM-SMA-Speedwire" >> "$GITHUB_OUTPUT" ;;
+            24_TPLinkHS110) echo "repo=ktnbch/FHEM-TPLink-HS110"  >> "$GITHUB_OUTPUT" ;;
+            24_Iluminize)   echo "repo=ktnbch/FHEM-Iluminize"     >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::unknown module $MODNAME"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.src.outputs.repo }}
+          path: src
+
+      - name: Tests
+        working-directory: src
+        run: |
+          git log -1 --format='Deploying %h (%s) from ${{ steps.src.outputs.repo }}'
           perl -I t/lib -MFHEMStub -c "$MODULE"
           prove -I t/lib t/
 
@@ -82,13 +108,13 @@ jobs:
           svn checkout --non-interactive --depth empty "$SVN_URL" svnwc
           svn update --non-interactive --set-depth empty svnwc/FHEM
           svn update --non-interactive svnwc/CHANGED "svnwc/FHEM/$MODULE"
-          cp "$MODULE" "svnwc/FHEM/$MODULE"
+          cp "src/$MODULE" "svnwc/FHEM/$MODULE"
           perl -e '
             use strict; use warnings; use Text::Wrap qw(wrap $columns $huge);
-            my ($type, $text, $file) = @ARGV;
+            my ($type, $text, $file, $mod) = @ARGV;
             die "CHANGED text must be ASCII\n" if $text =~ /[^\x20-\x7e]/;
             $columns = 81; $huge = "die"; $Text::Wrap::unexpand = 0;
-            my $head  = sprintf(" - %-8s 77_SMAEM: ", "$type:");
+            my $head  = sprintf(" - %-8s %s: ", "$type:", $mod);
             my $entry = wrap($head, " " x 12, $text) . "\n";
             for (split /\n/, $entry) { die "line > 80 chars: $_\n" if length > 80 }
             open(my $in, "<", $file) or die $!; my @c = <$in>; close $in;
@@ -96,7 +122,7 @@ jobs:
             splice(@c, $i, 0, $entry);
             open(my $out, ">", $file) or die $!; print $out @c; close $out;
             print $entry;
-          ' "$CHANGE_TYPE" "$CHANGE_TEXT" svnwc/CHANGED
+          ' "$CHANGE_TYPE" "$CHANGE_TEXT" svnwc/CHANGED "$MODNAME"
 
       - name: Diff
         run: |
@@ -112,6 +138,6 @@ jobs:
           CHANGE_TEXT: ${{ inputs.change_text }}
         run: |
           cd svnwc
-          [ -n "$MSG" ] || MSG="77_SMAEM: $CHANGE_TEXT"
+          [ -n "$MSG" ] || MSG="$MODNAME: $CHANGE_TEXT"
           svn commit --non-interactive -m "$MSG"
           svn info --show-item revision . | sed 's/^/Committed, working copy at r/'
