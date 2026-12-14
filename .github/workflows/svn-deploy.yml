@@ -1,0 +1,117 @@
+name: svn-deploy
+
+# Commits 77_SMAEM.pm from this repository to the FHEM SVN
+# (svn+ssh://svn.fhem.de/trunk/fhem) and adds an entry to fhem/CHANGED.
+# Manual trigger only. dry_run (default) shows the diff without committing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      change_type:
+        description: "Type of the CHANGED entry"
+        type: choice
+        options: [feature, bugfix, change]
+        default: feature
+      change_text:
+        description: "CHANGED text after '<type>: 77_SMAEM: ' (ASCII, wrapped at 80 chars)"
+        required: true
+        type: string
+      commit_message:
+        description: "SVN commit message (empty: '77_SMAEM: <change_text>')"
+        required: false
+        type: string
+      expected_svn_rev:
+        description: "Last changed SVN revision of 77_SMAEM.pm this version is based on (guards against overwriting)"
+        required: true
+        type: string
+      dry_run:
+        description: "Only show the diff, do not commit"
+        type: boolean
+        default: true
+
+concurrency:
+  group: svn-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  MODULE: 77_SMAEM.pm
+  SVN_URL: svn+ssh://svn.fhem.de/trunk/fhem
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tests
+        run: |
+          perl -I t/lib -MFHEMStub -c "$MODULE"
+          prove -I t/lib t/
+
+      - name: Install subversion
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq subversion >/dev/null
+
+      - name: SSH setup (pinned host keys)
+        env:
+          SVN_SSH_KEY: ${{ secrets.SVN_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SVN_SSH_KEY" > ~/.ssh/svn_ci && chmod 600 ~/.ssh/svn_ci
+          cp .github/svn.fhem.de.known_hosts ~/.ssh/known_hosts_svn
+          echo "SVN_SSH=ssh -x -p 55522 -l vk -i $HOME/.ssh/svn_ci -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts_svn" >> "$GITHUB_ENV"
+
+      - name: Check SVN revision of the module
+        env:
+          EXPECTED: ${{ inputs.expected_svn_rev }}
+        run: |
+          rev=$(svn info --non-interactive --show-item last-changed-revision "$SVN_URL/FHEM/$MODULE")
+          echo "Last changed revision in SVN: $rev, expected: $EXPECTED"
+          if [ "$rev" != "$EXPECTED" ]; then
+            echo "::error::$MODULE was changed in SVN (r$rev) after r$EXPECTED. Merge that change into this repository first."
+            exit 1
+          fi
+
+      - name: Sparse checkout and update files
+        env:
+          CHANGE_TYPE: ${{ inputs.change_type }}
+          CHANGE_TEXT: ${{ inputs.change_text }}
+        run: |
+          svn checkout --non-interactive --depth empty "$SVN_URL" svnwc
+          svn update --non-interactive --set-depth empty svnwc/FHEM
+          svn update --non-interactive svnwc/CHANGED "svnwc/FHEM/$MODULE"
+          cp "$MODULE" "svnwc/FHEM/$MODULE"
+          perl -e '
+            use strict; use warnings; use Text::Wrap qw(wrap $columns $huge);
+            my ($type, $text, $file) = @ARGV;
+            die "CHANGED text must be ASCII\n" if $text =~ /[^\x20-\x7e]/;
+            $columns = 81; $huge = "die"; $Text::Wrap::unexpand = 0;
+            my $head  = sprintf(" - %-8s 77_SMAEM: ", "$type:");
+            my $entry = wrap($head, " " x 12, $text) . "\n";
+            for (split /\n/, $entry) { die "line > 80 chars: $_\n" if length > 80 }
+            open(my $in, "<", $file) or die $!; my @c = <$in>; close $in;
+            my $i = 0; $i++ while $i < @c && $c[$i] =~ /^#/;
+            splice(@c, $i, 0, $entry);
+            open(my $out, ">", $file) or die $!; print $out @c; close $out;
+            print $entry;
+          ' "$CHANGE_TYPE" "$CHANGE_TEXT" svnwc/CHANGED
+
+      - name: Diff
+        run: |
+          cd svnwc
+          svn status
+          svn diff | tee ../svn.diff
+          { echo '### SVN diff'; echo '```diff'; cat ../svn.diff; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit
+        if: ${{ !inputs.dry_run }}
+        env:
+          MSG: ${{ inputs.commit_message }}
+          CHANGE_TEXT: ${{ inputs.change_text }}
+        run: |
+          cd svnwc
+          [ -n "$MSG" ] || MSG="77_SMAEM: $CHANGE_TEXT"
+          svn commit --non-interactive -m "$MSG"
+          svn info --show-item revision . | sed 's/^/Committed, working copy at r/'
