@@ -24,7 +24,7 @@ versions are committed to the [FHEM SVN](https://svn.fhem.de/trac/browser/trunk/
 |---|---|---|
 | SMA Energy Meter (1st generation, EMETER-10) | 600 bytes | firmware 1.02.04.R |
 | Sunny Home Manager 2.0, firmware < 2.03.4.R | 600 bytes | |
-| Sunny Home Manager 2.0, firmware ≥ 2.03.4.R (adds grid frequency) | 608 bytes | |
+| Sunny Home Manager 2.0, firmware ≥ 2.03.4.R (adds grid frequency) | 608 bytes | firmware 2.20.04.R |
 | SMA Energy Meter CT (EM-3CT63A-21) | 664 bytes | firmware 2.04.00.R (since 4.4.0) |
 
 Telegrams of other lengths (> 600 bytes) are parsed as well; OBIS codes the module doesn't know
@@ -92,9 +92,10 @@ GitHub Actions:
 
 	prove -I t/lib t/
 
-`t/data/em1_600.hex` (1st generation Energy Meter) and `t/data/emct_664.hex` (Energy Meter CT) are real
-telegrams. The Home Manager 2.0 telegram is still derived synthetically. Real captures of other
-meters are very welcome, as a hexdump in an issue or pull request:
+All test telegrams are real captures: 1st generation Energy Meter (`em1_600.hex`), Energy Meter CT
+(`emct_664.hex`, thanks to louperti) and two Sunny Home Manager 2.0 (`hm2_608_*.hex`, thanks to Ralli
+and Wzut from the FHEM forum). Captures of other meters or firmware versions are very welcome, as a
+hexdump in an issue or pull request:
 
 	tcpdump -i <interface> -c 1 -x udp port 9522 and dst 239.12.255.254
 

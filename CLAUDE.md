@@ -13,7 +13,7 @@ FHEM home-automation module (Perl) for the SMA Energy Meter, speaking SMA "Speed
 
 - `prove -I t/lib t/` — test suite, runs without FHEM (also in GitHub Actions, `.github/workflows/test.yml`). Single file: `prove -v -I t/lib t/smaem_parse.t`.
 - `perl -I t/lib -MFHEMStub -c 77_SMAEM.pm` — syntax check. `t/lib/` holds stubs for the parts of FHEM the module needs at compile time (`FHEMStub.pm`: `%defs`, `%attr`, `Log3`, `AttrVal`, …; `Blocking.pm`; `IO/Socket/Multicast.pm`). When the module starts using another FHEM global or function at compile time, add it there.
-- `t/data/em1_600.hex` (1st-gen EM) and `t/data/emct_664.hex` (EM CT, from PR #9) are real telegrams, serials anonymized. The HM 2.0 telegram in the tests is *synthetic* — replace with a real capture when available (`tcpdump -c 1 -x udp port 9522 and dst 239.12.255.254`).
+- All fixtures in `t/data/` are real telegrams with anonymized serials: `em1_600.hex` (1st-gen EM), `emct_664.hex` (EM CT, PR #9), `hm2_608_ralli.hex` / `hm2_608_wzut.hex` (HM 2.0 fw 2.20.04.R, FHEM forum). New captures: `tcpdump -c 1 -x udp port 9522 and dst 239.12.255.254`; the UDP payload starts at byte 28 of the IP packet, serial = payload bytes 20–23.
 - `./smaem_test.pl` — standalone listener on real hardware; needs `IO::Socket::Multicast` and the same L2 segment as the meter.
 - `podchecker` reports 2 errors (`=item summary` lines, missing `=encoding`) — that is FHEM's commandref convention, not a regression.
 
