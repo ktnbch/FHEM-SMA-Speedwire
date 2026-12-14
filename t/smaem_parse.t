@@ -7,8 +7,9 @@
 #   t/data/em1_600.hex   SMA Energy Meter, 1st gen, firmware 1.02.04.R
 #   t/data/emct_664.hex  SMA Energy Meter CT (EM-3CT63A-21), firmware 2.04.00.R,
 #                        provided by louperti in PR #9
-# The HM 2.0 telegram below is SYNTHETIC (derived from the EM1 capture plus
-# the grid frequency record). Replace it by a real capture once available.
+#   t/data/hm2_608_ralli.hex, t/data/hm2_608_wzut.hex
+#                        Sunny Home Manager 2.0, firmware 2.20.04.R, posted by
+#                        Ralli and Wzut in the FHEM forum (topic 51569)
 
 use strict;
 use warnings;
@@ -57,18 +58,27 @@ subtest "EM 1st generation, 600 bytes (real capture)" => sub {
 };
 
 # ---------------------------------------------------------------------------
-# HM 2.0 >= 2.03.4.R: 8 bytes more = grid frequency 1:14.4.0 (0.001 Hz)
-my $freq = "000e0400" . sprintf("%08x", 50012);
-my $hm2  = insert_record($em1, 156, $freq);              # after 1:13.4.0
+# Sunny Home Manager 2.0 >= 2.03.4.R: 608 bytes, momentary value and meter
+# reading of each channel alternate, plus the grid frequency 1:14.4.0 (0.001 Hz)
+my $freq = "000e0400" . sprintf("%08x", 50012);          # used by later tests
+my $hm2  = fixture("hm2_608_ralli.hex");
 
-subtest "HM 2.0, 608 bytes (synthetic)" => sub {
-    is(length($hm2)/2, 608, "608 bytes");
-    my ($obis, $warn) = SMAEM_parseObis($hm2);
-    ok(!defined $warn, "no parse warning") or diag $warn;
-    is($obis->{"1:14.4.0"}, 50012, "grid frequency");
-    is($obis->{"1:1.8.0"}, 419879993040, "values behind the new record unchanged");
-    is($obis->{"144:0.0.0"}, "1.02.04.R", "software version");
-};
+my %hm2_expected = (
+    "hm2_608_ralli.hex" => { "1:1.4.0" => 105722, "1:1.8.0" => 45967455720,  "1:2.8.0" => 154314086760, "1:14.4.0" => 50000, "1:32.4.0" => 221727 },
+    "hm2_608_wzut.hex"  => { "1:1.4.0" => 22474,  "1:1.8.0" => 119271461760, "1:2.8.0" => 159785877600, "1:14.4.0" => 49975, "1:32.4.0" => 233499 },
+);
+
+for my $file (sort keys %hm2_expected) {
+    subtest "HM 2.0, 608 bytes (real capture $file)" => sub {
+        my $hex = fixture($file);
+        is(length($hex)/2, 608, "608 bytes");
+        my ($obis, $warn) = SMAEM_parseObis($hex);
+        ok(!defined $warn, "no parse warning") or diag $warn;
+        is(scalar(keys %$obis), 60, "59 measured values + software version");
+        is($obis->{$_}, $hm2_expected{$file}{$_}, $_) for sort keys %{$hm2_expected{$file}};
+        is($obis->{"144:0.0.0"}, "2.20.04.R", "software version");
+    };
+}
 
 # ---------------------------------------------------------------------------
 # EM CT, 664 bytes (real capture from PR #9). Differences to the EM1:
@@ -105,7 +115,7 @@ subtest "manufacturer specific records after the software version" => sub {
     my $x = insert_record($hm2, 604, $vendor);             # behind the software version (596 in HM2)
     my ($obis, $warn) = SMAEM_parseObis($x);
     ok(!defined $warn, "no parse warning") or diag $warn;
-    is($obis->{"144:0.0.0"}, "1.02.04.R", "software version");
+    is($obis->{"144:0.0.0"}, "2.20.04.R", "software version");
     is(scalar(grep { !/^1:|^144:/ } keys %$obis), 0, "vendor records are skipped, no garbage keys");
 };
 
