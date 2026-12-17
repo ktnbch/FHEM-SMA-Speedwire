@@ -23,12 +23,14 @@ versions are committed to the [FHEM SVN](https://svn.fhem.de/trac/browser/trunk/
 | Device | Telegram | Tested with |
 |---|---|---|
 | SMA Energy Meter (1st generation, EMETER-10) | 600 bytes | firmware 1.02.04.R |
+| SMA Energy Meter 2.0 (EMETER-20) | 600 bytes | firmware 2.00.16.R |
 | Sunny Home Manager 2.0, firmware < 2.03.4.R | 600 bytes | |
 | Sunny Home Manager 2.0, firmware ≥ 2.03.4.R (adds grid frequency) | 608 bytes | firmware 2.20.04.R |
 | SMA Energy Meter CT (EM-3CT63A-21) | 664 bytes | firmware 2.04.00.R (since 4.4.0) |
 
 Telegrams of other lengths (> 600 bytes) are parsed as well; OBIS codes the module doesn't know
-are listed in the reading `OBISnewItems`. Several meters on the same network are supported; each
+are listed in the reading `OBISnewItems`. Telegrams without meter readings (other devices that also
+send with protocol 0x6069) are ignored; this is logged once per sender at verbose 3. Several meters on the same network are supported; each
 reading is prefixed with the meter's serial number (`SMAEM<serial>_...`), and the attribute
 `serialNumber` restricts a device to one or more meters.
 
@@ -93,8 +95,8 @@ GitHub Actions:
 	prove -I t/lib t/
 
 All test telegrams are real captures: 1st generation Energy Meter (`em1_600.hex`), Energy Meter CT
-(`emct_664.hex`, thanks to louperti) and two Sunny Home Manager 2.0 (`hm2_608_*.hex`, thanks to Ralli
-and Wzut from the FHEM forum). Captures of other meters or firmware versions are very welcome, as a
+(`emct_664.hex`, thanks to louperti), Energy Meter 2.0 (`em20_600.hex`, thanks to 300P) and two Sunny
+Home Manager 2.0 (`hm2_608_*.hex`, thanks to Ralli and Wzut from the FHEM forum). Captures of other meters or firmware versions are very welcome, as a
 hexdump in an issue or pull request:
 
 	tcpdump -i <interface> -c 1 -x udp port 9522 and dst 239.12.255.254
@@ -103,6 +105,7 @@ hexdump in an issue or pull request:
 
 ### Changes
 
+- **4.4.1** (2026-12): ignore telegrams of other 0x6069 senders, fixes a PERL WARNING (line 726) seen with an Energy Meter 2.0 setup
 - **4.4.0** (2026-12): support for the SMA Energy Meter CT, generic OBIS parser, tests
   (thanks to louperti, #9)
 - **4.3.1** (2021-10): support for Home Manager software 2.07.5.R
