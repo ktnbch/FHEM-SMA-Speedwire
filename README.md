@@ -95,10 +95,15 @@ GitHub Actions:
 
 	prove -I t/lib t/
 
-All test telegrams are real captures: 1st generation Energy Meter (`em1_600.hex`), Energy Meter CT
-(`emct_664.hex`, thanks to louperti), Energy Meter 2.0 and two Elgris smart meters (`em20_600.hex`, `elgris_608_*.hex`, thanks to 300P) and two Sunny
-Home Manager 2.0 (`hm2_608_*.hex`, thanks to Ralli and Wzut from the FHEM forum). Captures of other meters or firmware versions are very welcome, as a
-hexdump in an issue or pull request:
+All test telegrams are real captures:
+
+- 1st generation Energy Meter (`em1_600.hex`)
+- Energy Meter 2.0 (`em20_600.hex`, thanks to 300P)
+- Energy Meter CT (`emct_664.hex`, thanks to louperti)
+- two Sunny Home Manager 2.0 (`hm2_608_*.hex`, thanks to Ralli and Wzut)
+- two Elgris smart meters with SMA emulation (`elgris_608_*.hex`, thanks to 300P)
+
+Captures of other meters or firmware versions are very welcome, as a hexdump in an issue or pull request:
 
 	tcpdump -i <interface> -c 1 -x udp port 9522 and dst 239.12.255.254
 
