@@ -117,3 +117,6 @@ lib/.precomp
 .idea
 
 
+
+# Personal Claude Code handoff
+.claude/HANDOFF.md

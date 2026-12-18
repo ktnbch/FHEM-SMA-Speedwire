@@ -10,6 +10,11 @@
 #   t/data/hm2_608_ralli.hex, t/data/hm2_608_wzut.hex
 #                        Sunny Home Manager 2.0, firmware 2.20.04.R, posted by
 #                        Ralli and Wzut in the FHEM forum (topic 51569)
+#   t/data/elgris_608_a.hex, t/data/elgris_608_b.hex
+#                        Elgris smart meters emulating an SMA meter, posted by
+#                        300P in the FHEM forum (msg1373278). elgris_608_b
+#                        announces the tag length of an EM 1.0 (580) but sends
+#                        8 bytes more (grid frequency).
 
 use strict;
 use warnings;
@@ -110,6 +115,25 @@ subtest "EM CT, 664 bytes (real capture)" => sub {
 
 # ---------------------------------------------------------------------------
 # Manufacturer specific records (B >= 128) carry 4-byte values whatever D says
+subtest "Elgris smart meters, 608 bytes (real captures)" => sub {
+    my %exp = (
+        "elgris_608_a.hex" => "1.16.53.R",
+        "elgris_608_b.hex" => "2.11.05.R",
+    );
+    for my $f (sort keys %exp) {
+        my $hex = fixture($f);
+        my ($obis, $warn) = SMAEM_parseObis($hex);
+        ok(!defined $warn, "$f: no parse warning") or diag $warn;
+        is(scalar(keys %$obis), 60, "$f: 59 values + software version");
+        is($obis->{"144:0.0.0"}, $exp{$f}, "$f: software version");
+        ok(defined $obis->{"1:73.4.0"}, "$f: last L3 value present");
+    }
+    my $b = fixture("elgris_608_b.hex");
+    is(16 + hex(substr($b,24,4)), 596, "elgris_608_b: header claims the SMA Net 2 tag ends at byte 596");
+    is(substr($b, 596*2, 8), "90000000", "elgris_608_b: ... but the software version record starts there");
+};
+
+# ---------------------------------------------------------------------------
 subtest "manufacturer specific records after the software version" => sub {
     my $vendor = join "", map { sprintf("%02x%02x%02x%02x%08x", 0x91 + $_, 200, 0xff, $_, 0xdeadbeef) } 0..6;
     my $x = insert_record($hm2, 604, $vendor);             # behind the software version (596 in HM2)
