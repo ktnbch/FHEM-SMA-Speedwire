@@ -59,7 +59,7 @@ subtest "EM 2.0, 600 bytes (real capture)" => sub {
 
 # ---------------------------------------------------------------------------
 subtest "telegrams of all known meters are parsed" => sub {
-    for my $f (qw(em1_600.hex em20_600.hex hm2_608_ralli.hex hm2_608_wzut.hex emct_664.hex)) {
+    for my $f (qw(em1_600.hex em20_600.hex hm2_608_ralli.hex hm2_608_wzut.hex emct_664.hex elgris_608_a.hex elgris_608_b.hex)) {
         my $hash = new_device();
         is(read_telegram($hash, fixture($f)), 1, "$f handed to the background parser");
         ok(SMAEM_isMeterTelegram((SMAEM_parseObis(fixture($f)))[0]), "$f is a meter telegram");
